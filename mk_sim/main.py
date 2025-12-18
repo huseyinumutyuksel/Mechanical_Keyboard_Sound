@@ -13,14 +13,23 @@ class AppController:
     def __init__(self):
         self.localization = Localization("en")
         
+        # Download Real Assets if needed
+        from .asset_loader import download_assets
+        print("Checking/Downloading assets...")
+        download_assets()
+        
         # Initialize Sound Logic
         print("Initializing Sound Generator...")
         self.generator = SoundGenerator()
         self.generator.generate_all()
         
+        # Initialize Profile Manager
+        from .profile_manager import ProfileManager
+        self.profile_manager = ProfileManager()
+        
         print("Initializing Sound Manager...")
         self.sound_manager = SoundManager()
-        self.sound_manager.load_sounds()
+        self.sound_manager.load_from_manager(self.profile_manager)
         
         # Initialize Input Listener
         self.input_listener = InputListener(

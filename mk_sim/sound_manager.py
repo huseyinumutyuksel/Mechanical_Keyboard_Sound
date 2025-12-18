@@ -18,7 +18,17 @@ class SoundManager:
     def load_sounds(self):
         """Loads sound files for all profiles."""
         self.sounds.clear()
-        for profile, files in PROFILES.items():
+        
+        # Use profiles from ProfileManager if available, else PROFILES
+        # But we expect profile_manager to be injected or used.
+        # Ideally, we should inject it in __init__, but for now let's assume it's passed or we access it via AppController
+        # For cleaner refactor, let's allow passing profiles map
+        pass 
+        
+    def load_from_manager(self, profile_manager):
+        self.sounds.clear()
+        all_profiles = profile_manager.get_all_profiles()
+        for profile, files in all_profiles.items():
             self.sounds[profile] = {}
             for key, filename in files.items():
                 if key in ["keypress", "keyrelease"]:

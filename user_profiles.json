@@ -1,0 +1,8 @@
+{
+    "Donkey": {
+        "keypress": "gen_Donkey_press.wav",
+        "keyrelease": "gen_Donkey_release.wav",
+        "description_key": "desc_ai_generated",
+        "category": "AI Generated"
+    }
+}

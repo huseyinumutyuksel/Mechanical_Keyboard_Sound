@@ -66,6 +66,41 @@ class SoundGenerator:
             print(f"Generated {filename} | Max Amp: {np.max(np.abs(wave_data)):.4f}")
             self._save_to_wav(filepath, wave_data, sample_rate)
 
+    def generate_single_custom(self, config):
+        """Generates a single sound array based on provided config. Returns the wave data (normalized)."""
+        sample_rate = 44100
+        duration = config.get("duration", 0.3)
+        samples = int(sample_rate * duration)
+        t = np.linspace(0, duration, samples, False)
+        wave_data = np.zeros(samples)
+        
+        sound_type = config.get("type", "mechanical")
+
+        if sound_type in ["mechanical", "buckling", "topre"]:
+            # Fill in defaults if missing
+            base_freq = config.get("base_freq", 500)
+            harmonics = config.get("harmonics", [1.0, 0.5])
+            click = config.get("click", False)
+            wave_data = self._create_switch_sound(t, base_freq, harmonics, click, sample_rate)
+        
+        elif sound_type == "animal":
+            wave_data = self._create_animal_sound(t, samples, config)
+        
+        elif sound_type == "effect":
+            wave_data = self._create_effect_sound(t, samples, config)
+
+        elif sound_type == "bell":
+            wave_data = self._create_bell_sound(t, config)
+        
+        elif sound_type == "musical":
+            wave_data = self._create_musical_sound(t, config)
+        
+        # Apply standard processing
+        wave_data = self._apply_envelope(wave_data, config, duration, sample_rate)
+        wave_data = self._normalize(wave_data)
+        
+        return wave_data, sample_rate
+
     def _create_switch_sound(self, t, base_freq, harmonics, has_click, sample_rate):
         """Generates a mechanical switch sound wave."""
         wave_data = np.zeros_like(t)
@@ -87,18 +122,78 @@ class SoundGenerator:
         base_freq = config["base_freq"]
         duration = config["duration"]
         
-        if animal == "frog":
-            freq_mod = base_freq * (1 + 0.3 * np.sin(20 * np.pi * t))
-            return np.sin(2 * np.pi * freq_mod * t) * np.exp(-5 * t)
-        elif animal == "chicken":
-            w = np.sin(2 * np.pi * base_freq * t) * (np.exp(-t * 20) - np.exp(-t*30))
-            w += np.random.normal(0, 0.1, samples) * np.exp(-t * 20)
-            return w
+        if animal == "chicken":
+            # Realism: "Cluck" -> Short tonal burst + breathy noise + pitch drop
+            # 1. White Noise base
+            noise = np.random.normal(0, 1, samples)
+            
+            # 2. Bandpass Filter (Simulating throat resonance)
+            # Simple approximation: Modulated sine multiplication (AM) instead of true filter
+            # Pitch envelope: High to low drop
+            pitch_env = base_freq * (1.0 - 0.5 * (t / duration)**2)
+            resonance = np.sin(2 * np.pi * pitch_env * t)
+            
+            # 3. Apply resonance to noise (subtractive-ish)
+            # Mix pure tone + noise
+            tone = np.sin(2 * np.pi * pitch_env * t)
+            mixed = noise * 0.7 * resonance + tone * 0.3
+            
+            # 4. Amplitude Envelope: Sharp attack, short decay
+            env = np.exp(-t * 15)
+            env[0:int(samples*0.01)] *= np.linspace(0, 1, int(samples*0.01))
+            
+            return mixed * env
+
         elif animal == "cow":
-            freq_mod = base_freq * (1 - 0.5 * t/duration)
-            w = np.sin(2*np.pi * freq_mod * t)
-            w += np.sin(2*np.pi * freq_mod*2 * t) * 0.5
-            return w
+            # "Moo" -> Sawtooth-ish wave through Low Pass Filter
+            # 1. Sawtooth approximation
+            saw = np.zeros_like(t)
+            for i in range(1, 15):
+                saw += (1/i) * np.sin(2 * np.pi * base_freq * i * t)
+            
+            # 2. Filter Sweep (Wah-wah effect)
+            # LFO for filter cutoff
+            lfo = 1 + 0.5 * np.sin(2 * np.pi * (1/duration) * t) 
+            # Apply "filter" by dampening higher harmonics over time (pseudo-filter)
+            # Actually just FM is better for vocal vowel sounds "Oooo"
+            # Carrier = Base, Modulator = Formant
+            
+            formant_freq = base_freq * 2.5
+            mod = np.sin(2 * np.pi * formant_freq * t) * lfo
+            
+            # Vibrato
+            vibrato = 1 + 0.05 * np.sin(2 * np.pi * 5 * t)
+            
+            w = np.sin(2 * np.pi * base_freq * vibrato * t + mod)
+            
+            # Soft envelope
+            env = np.ones_like(t)
+            attack = int(samples * 0.2)
+            env[:attack] = np.linspace(0, 1, attack)
+            env[attack:] = np.linspace(1, 0.4, samples-attack)
+            
+            return w * env
+
+        elif animal == "frog":
+            # "Croak" -> Pulse train + Noise + Filter
+            # Pulse train: Low freq impulses
+            pulse_freq = 25 # Hz (rattle speed)
+            pulse = np.sin(2 * np.pi * pulse_freq * t)
+            pulse = np.where(pulse > 0.8, 1.0, 0.0)
+            
+            # Carrier tone (Throat size)
+            throat = np.sin(2 * np.pi * base_freq * t)
+            
+            # Noise texture
+            noise = np.random.normal(0, 0.5, samples)
+            
+            # Combine: The pulse leads the amplitude of the throat tone + noise
+            w = (throat + noise) * pulse
+            
+            # Envelope: Swell
+            env = np.sin(np.pi * t / duration)
+            return w * env
+            
         return np.zeros_like(t)
 
     def _create_effect_sound(self, t, samples, config):
@@ -106,31 +201,81 @@ class SoundGenerator:
         base_freq = config["base_freq"]
         
         if effect == "explosion":
-            noise = np.random.normal(0, 1, samples)
-            decay_rate = np.exp(-t * 8)
-            freq_sweep = np.linspace(base_freq * 10, base_freq, samples)
-            # Simple moving average filter
-            avg_window = 10
-            filtered_noise = np.convolve(noise, np.ones(avg_window)/avg_window, mode='same')
-            return filtered_noise * decay_rate * np.sin(2 * np.pi * freq_sweep * t)
+            # Pink/Brown noise approximation for rumble
+            white = np.random.normal(0, 1, samples)
+            # Low pass filter (moving average)
+            window_size = 50
+            brown = np.convolve(white, np.ones(window_size)/window_size, mode='same')
+            
+            # Boom envelope
+            env = np.exp(-t * 5)
+            # Crackle (high freq noise bursts)
+            crackle = np.random.normal(0, 0.5, samples) * np.exp(-t * 20)
+            
+            return brown * env * 2.0 + crackle
+            
         elif effect == "clap":
-            noise = np.random.normal(0, 1, int(samples/2))
-            w = np.zeros(samples)
-            w[:len(noise)] = noise
-            w *= np.exp(-t * 30)
+            # Burst of filtered noise
+            noise = np.random.normal(0, 1, samples)
+            # Bandpass filter approximation (Sine windowing)
+            bp = np.sin(2 * np.pi * 1000 * t) 
+            
+            # Sharp envelope
+            env = np.exp(-t * 40)
+            # Multiple reflections (claps are rarely single impulse)
+            w = noise * env
+            # Add early reflection
+            delay_samples = int(0.01 * 44100)
+            if delay_samples < samples:
+                w[delay_samples:] += w[:-delay_samples] * 0.5
+                
             return w
+
         elif effect == "horn":
-            return np.sin(2 * np.pi * base_freq * t) + np.sin(2 * np.pi * base_freq * 1.25 * t) * 0.8
+            # Car Horn: Needs to be harsh and loud.
+            # Dual tone saw/square mix
+            # Tone A: ~400Hz, Tone B: ~500Hz (Discords slightly)
+            f1 = base_freq
+            f2 = base_freq * 1.2
+            
+            # Approximate Square wave (Odd harmonics)
+            sq1 = np.sin(2 * np.pi * f1 * t) + 0.3 * np.sin(2 * np.pi * f1 * 3 * t) + 0.2 * np.sin(2 * np.pi * f1 * 5 * t)
+            sq2 = np.sin(2 * np.pi * f2 * t) + 0.3 * np.sin(2 * np.pi * f2 * 3 * t) + 0.2 * np.sin(2 * np.pi * f2 * 5 * t)
+            
+            mix = (sq1 + sq2) * 0.5
+            
+            # Distortion (Hard Clipping)
+            # Amplify then clip
+            mix = mix * 3.0
+            mix = np.clip(mix, -0.9, 0.9)
+            
+            return mix
+
         elif effect == "echo":
-            return np.sin(2 * np.pi * base_freq * t) * np.exp(-t * 10)
+             # Simple beep with delay
+            sig = np.sin(2 * np.pi * base_freq * t) * np.exp(-t * 10)
+            # Echo
+            delay_samples = int(0.15 * 44100)
+            out = np.copy(sig)
+            if delay_samples < samples:
+                 out[delay_samples:] += sig[:-delay_samples] * 0.4
+            return out
+            
         return np.zeros_like(t)
 
     def _create_bell_sound(self, t, config):
-        wave_data = np.zeros_like(t)
-        for amp, i in zip(config["harmonics"], range(len(config["harmonics"]))):
-            wave_data += amp * np.sin(2 * np.pi * config["base_freq"] * (i+1) * t)
-        wave_data *= np.exp(-t * 3)
-        return wave_data
+        # Inharmonic spectrum for metallic sound
+        freqs = [1.0, 2.0, 3.0, 4.2, 5.4] # Non-integer harmonics
+        amps =  [1.0, 0.6, 0.4, 0.2, 0.1]
+        decays = [1.0, 1.5, 2.0, 4.0, 5.0]
+        
+        w = np.zeros_like(t)
+        base = config["base_freq"]
+        
+        for f_mul, amp, dec in zip(freqs, amps, decays):
+            w += amp * np.sin(2 * np.pi * base * f_mul * t) * np.exp(-t * dec)
+            
+        return w
 
     def _create_musical_sound(self, t, config):
         # Random note from scale
