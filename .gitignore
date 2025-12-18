@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Project sounds (if they are generated artifacts, they usually shouldn't be in git, but user might want them. 
+# Attempting to ignore them if they are auto-generated. User can force add if needed)
+# For now, let's ignore them to keep repo clean as the script generates them.
+sounds/
+
+# IDEA
+.idea/
